@@ -34,8 +34,9 @@ def _validate_location(location: str) -> str:
             "Please provide a city name or IATA airport code."
         )
     # Convert airport code to city name if needed
-    city = get_city_from_iata(stripped)
-    return city
+    if re.fullmatch(r"[A-Za-z]{3}", stripped):
+        return get_city_from_iata(stripped)
+    return stripped
 
 
 def fetch(params: dict, location: str, max_retries: int = 2) -> Response:

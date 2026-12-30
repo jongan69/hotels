@@ -1,138 +1,68 @@
 # fast-hotels
 
-A fast, simple hotel scraper for Google Hotels, inspired by fast-flights. Fetches hotel data (name, price, rating, amenities, etc.) using a fast HTTP-based approach with protobuf encoding.
+Search Google Hotels from Python and parse the returned HTML into hotel names, prices, ratings, amenities and links. The parser depends on the page layout. Results can be incomplete or out of date, so confirm availability and currency with the provider.
 
-## Features
-- Scrape Google Hotels for hotel data using fast HTTP requests
-- Simple, synchronous API with protobuf-based filtering
-- Returns structured hotel data (name, price, rating, amenities, URL)
-- **Sort results by price, rating, or best value (rating/price ratio)**
-- **Limit the number of results returned**
-- **Support for IATA airport codes as locations (e.g., 'HND' → 'Tokyo')**
-- **Multiple fetch modes: common, fallback, force-fallback, local**
-- **Automatic location conversion from airport codes to city names**
+## Install from this checkout
 
-## Installation
+In a virtual environment, run these commands from the repository root.
 
 ```sh
-pip install fast-hotels
+python -m pip install .
+python -m playwright install chromium
 ```
 
-## Usage
+The default search starts with an HTTP request. Chromium is used by the Playwright modes and can also be needed if parsing fails. For local filter creation and offline tests, the browser download is optional.
+
+## Build a search
 
 ```python
-from fast_hotels.hotels_impl import HotelData, Guests
-from fast_hotels import get_hotels
+from datetime import date, timedelta
 
-hotel_data = [
-    HotelData(
-        checkin_date="2025-06-23",
-        checkout_date="2025-06-25",
-        location="Tokyo",  # or use an IATA code like "HND"
-        room_type="standard",
-        amenities=["wifi", "breakfast"]
-    )
-]
-guests = Guests(adults=2, children=1, infants=0)
+from fast_hotels import Guests, HotelData, create_filter, get_hotels
 
-# Basic usage
-result = get_hotels(
-    hotel_data=hotel_data,
-    guests=guests,
+checkin = date.today() + timedelta(days=30)
+stay = HotelData(
+    checkin_date=checkin.isoformat(),
+    checkout_date=(checkin + timedelta(days=2)).isoformat(),
+    location="Tokyo",
     room_type="standard",
-    amenities=["wifi", "breakfast"],
-    fetch_mode="common"
 )
-
-for hotel in result.hotels:
-    print(f"Name: {hotel.name}")
-    print(f"Price: ${hotel.price}")
-    print(f"Rating: {hotel.rating}")
-    print(f"Amenities: {hotel.amenities}")
-    print(f"URL: {hotel.url}")
-    print("---")
-
-# Limit results to 5 hotels
-result = get_hotels(
-    hotel_data=hotel_data,
-    guests=guests,
-    room_type="standard",
-    amenities=["wifi", "breakfast"],
-    limit=5
-)
-
-# Sort by price (descending)
-result = get_hotels(
-    hotel_data=hotel_data,
-    guests=guests,
-    room_type="standard",
-    amenities=["wifi", "breakfast"],
-    sort_by="price"
-)
-
-# Sort by rating (descending)
-result = get_hotels(
-    hotel_data=hotel_data,
-    guests=guests,
-    room_type="standard",
-    amenities=["wifi", "breakfast"],
-    sort_by="rating"
-)
-
-# Default sort is by best value (highest rating/price ratio)
-result = get_hotels(
-    hotel_data=hotel_data,
-    guests=guests,
-    room_type="standard",
-    amenities=["wifi", "breakfast"]
-)
-
-# Use an IATA airport code as location
-hotel_data = [HotelData(
-    checkin_date="2025-06-23", 
-    checkout_date="2025-06-25", 
-    location="HND",  # Haneda Airport
-    room_type="standard",
-    amenities=["wifi", "breakfast"]
-)]
-result = get_hotels(
-    hotel_data=hotel_data,
-    guests=guests,
-    room_type="standard",
-    amenities=["wifi", "breakfast"]
-)
+guests = Guests(adults=2)
+query = create_filter(hotel_data=[stay], guests=guests)
+print(query.as_b64().decode("ascii"))
 ```
 
-## API
+The code above encodes the filter locally. To make a live search, continue in the same Python session.
 
-### get_hotels(hotel_data, guests, room_type="standard", amenities=None, fetch_mode="common", limit=None, sort_by=None)
-- `hotel_data`: List of `HotelData` objects
-- `guests`: `Guests` object (adults, children, infants)
-- `room_type`: "standard", "deluxe", or "suite"
-- `amenities`: List of preferred amenities (e.g., ["wifi", "breakfast"])
-- `fetch_mode`: "common", "fallback", "force-fallback", or "local"
-- `limit`: Maximum number of hotels to return (default: all)
-- `sort_by`: 'price', 'rating', or None (default: best value, i.e., highest rating/price ratio)
-- Returns: `Result` with `.hotels` (list of `Hotel`), `.lowest_price`, and `.current_price`
+```python
+result = get_hotels(
+    hotel_data=[stay], guests=guests, room_type="standard",
+    amenities=["wifi"], sort_by="rating", limit=5,
+)
+for hotel in result.hotels:
+    print(hotel.name, hotel.price, hotel.rating, hotel.url)
+```
 
-### Models
-- `HotelData`: checkin_date, checkout_date, location (city name or IATA airport code), room_type, amenities
-- `Guests`: adults, children, infants
-- `Hotel`: name, price, rating, amenities, url
-- `Result`: hotels (list of Hotel), lowest_price, current_price
+- Choose `standard`, `deluxe` or `suite` for the room type. The default is `standard`.
+- Use a city or an IATA code. Three-letter codes trigger an airport CSV lookup. If the mapping is unavailable, the original code is used.
+- The default ranking uses rating divided by price. Both `sort_by="rating"` and `sort_by="price"` sort from highest to lowest. A positive `limit` applies after sorting.
+- `lowest_price` and `current_price` both report the lowest positive price among the returned hotels. Ratings and URLs can be missing. The fallback parser may infer names from nearby text or assign a numbered placeholder.
+- `fetch_mode` accepts `common`, `fallback`, `force-fallback` and `local`. All search modes use the network. If no hotels can be parsed, the search can raise `RuntimeError`.
 
-### Fetch Modes
-- `"common"`: Use fast HTTP requests (default)
-- `"fallback"`: Use HTTP requests, fallback to Playwright if needed
-- `"force-fallback"`: Use Playwright directly
-- `"local"`: Use local Playwright instance
+## Build and test
 
-## Location Support
-The library automatically converts IATA airport codes to city names using a comprehensive airport database:
-- `"HND"` → `"Tokyo"`
-- `"CDG"` → `"Paris"`
-- `"JFK"` → `"New York"`
-- And many more...
+```sh
+python -m pip install -e ".[test]" build
+python -m pytest -m "not live"
+python -m build
+```
+
+The offline tests cover package imports, protobuf serialization, location validation and response parsing. Run `python -m pytest -m live` separately to check current hotel results and airport data. Live results depend on external services. Running `python -m pytest` includes both groups.
+
+## Source layout
+
+`filter.py` and `hotels_impl.py` build the request using the schema in `hotels.proto` and its generated Python module. `core.py` fetches and parses results. `schema.py` defines `Hotel` and `Result`, and `utils.py` handles airport lookups. The two Playwright adapters live alongside these modules in [fast_hotels](fast_hotels/).
 
 ## License
-MIT
+
+[MIT](LICENSE)

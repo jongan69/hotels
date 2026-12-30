@@ -4,10 +4,14 @@ from fast_hotels.core import _diagnose_empty_response, _validate_location
 import pytest
 
 
+@pytest.mark.live
 def test_get_hotels_returns_results():
+    from datetime import date, timedelta
+
+    checkin = date.today() + timedelta(days=30)
     hotel_data = [HotelData(
-        checkin_date="2025-06-23",
-        checkout_date="2025-06-25",
+        checkin_date=checkin.isoformat(),
+        checkout_date=(checkin + timedelta(days=2)).isoformat(),
         location="Tokyo",
         room_type="standard",
         amenities=["wifi", "breakfast"]
@@ -104,6 +108,7 @@ def test_validate_location_valid_city_passes():
     assert result == "Tokyo"
 
 
+@pytest.mark.live
 def test_validate_location_iata_code_resolves():
     # JFK should resolve to a city name
     result = _validate_location("JFK")
