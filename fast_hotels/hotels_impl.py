@@ -1,30 +1,10 @@
 """Typed implementation for hotels API requests"""
 
 import base64
-from typing import Any, List, Optional, TYPE_CHECKING, Literal, Union
-from dataclasses import dataclass
+from typing import Any, List, Optional
 
-# Import the generated protobuf
-try:
-    from . import hotels_pb2 as PB
-    PB_AVAILABLE = True
-except ImportError:
-    # Fallback for development
-    PB = None
-    PB_AVAILABLE = False
+from . import hotels_pb2 as PB
 
-if TYPE_CHECKING:
-    # Type hints for protobuf
-    class PB:
-        class Info:
-            pass
-        class HotelData:
-            pass
-        class Guests:
-            pass
-        class RoomType:
-            pass
-       
 
 class HotelData:
     """Represents hotel search data.
@@ -61,9 +41,6 @@ class HotelData:
 
     def attach(self, info: Any) -> None:  # type: ignore
         """Attach this hotel data to a protobuf Info object"""
-        if not PB_AVAILABLE:
-            return  # Skip if protobuf not available
-        
         data = info.data.add()
         data.checkin_date = self.checkin_date
         data.checkout_date = self.checkout_date
@@ -108,9 +85,6 @@ class Guests:
 
     def attach(self, info: Any) -> None:  # type: ignore
         """Attach guest information to a protobuf Info object"""
-        if not PB_AVAILABLE:
-            return  # Skip if protobuf not available
-        
         # Add adults
         for _ in range(self.adults):
             info.guests.guests.append(PB.GuestType.ADULT)
@@ -148,13 +122,6 @@ class THSData:
 
     def pb(self) -> Any:  # type: ignore
         """Create a protobuf Info object"""
-        if not PB_AVAILABLE:
-            # Return stub data if protobuf not available
-            class StubInfo:
-                def SerializeToString(self):
-                    return b"stub_data"
-            return StubInfo()
-        
         info = PB.Info()
         info.room_type = self.room_type
 
@@ -182,7 +149,7 @@ class THSData:
         *,
         hotel_data: List[HotelData],
         guests: Guests,
-        room_type: str,
+        room_type: Optional[str],
         amenities: Optional[List[str]] = None,
     ):
         """Use ``?ths=`` from an interface.
@@ -193,14 +160,15 @@ class THSData:
             room_type (str): Room type.
             amenities (list[str], optional): Preferred amenities.
         """
-        if not PB_AVAILABLE:
-            room_t = 1  # STANDARD
-        else:
-            room_t = {
-                "standard": PB.RoomType.STANDARD,
-                "deluxe": PB.RoomType.DELUXE,
-                "suite": PB.RoomType.SUITE,
-            }[room_type]
+        room_types = {
+            "standard": PB.RoomType.STANDARD,
+            "deluxe": PB.RoomType.DELUXE,
+            "suite": PB.RoomType.SUITE,
+        }
+        try:
+            room_t = room_types["standard" if room_type is None else room_type]
+        except KeyError:
+            raise ValueError("Expected room_type to be standard, deluxe or suite") from None
 
         return THSData(
             hotel_data=hotel_data,
